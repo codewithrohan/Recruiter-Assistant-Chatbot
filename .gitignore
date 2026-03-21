@@ -1,0 +1,7 @@
+.vscode/
+
+job chatbot/recruiter-assistant-chatbot/client/node_modules/
+job chatbot/recruiter-assistant-chatbot/ai-service/.venv/
+job chatbot/recruiter-assistant-chatbot/ai-service/.pytest_cache/
+job chatbot/recruiter-assistant-chatbot/ai-service/**/__pycache__/
+job chatbot/recruiter-assistant-chatbot/ai-service/package-lock.json
