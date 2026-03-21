@@ -9,9 +9,12 @@ const matchResultSchema = new mongoose.Schema(
       required: true,
     },
     jobId: { type: mongoose.Schema.Types.ObjectId, ref: "Job", required: true },
+    method: { type: String, default: "tfidf" },
     similarityScore: { type: Number, default: 0 },
     rankingPosition: { type: Number, default: 0 },
     explanation: { type: String, default: "" },
+    matchedSnippet: { type: String, default: "" },
+    matchedKeywords: [{ type: String }],
   },
   { timestamps: true }
 );

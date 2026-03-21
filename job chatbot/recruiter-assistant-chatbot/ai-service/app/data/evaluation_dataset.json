@@ -1,0 +1,101 @@
+{
+  "dataset_name": "controlled_eval_v1",
+  "queries": [
+    {
+      "query_id": "job_backend_python_uk",
+      "job_title": "Backend Python Engineer",
+      "job_description": "Looking for a Backend Python Engineer in the UK (remote or hybrid) with 3+ years experience. Must have Python, FastAPI or Flask, AWS, Docker, and REST API development skills.",
+      "candidates": [
+        {
+          "candidate_id": "q1_c1",
+          "text": "Backend engineer with 5 years of experience in Python, FastAPI, AWS, Docker and REST APIs. Based in London, UK and open to remote work.",
+          "relevance": 3
+        },
+        {
+          "candidate_id": "q1_c2",
+          "text": "Data analyst with 2 years experience in Python and SQL. Built dashboards and reports. Based in India.",
+          "relevance": 1
+        },
+        {
+          "candidate_id": "q1_c3",
+          "text": "Java Spring Boot developer with 4 years experience. Built microservices and APIs for banking systems. Onsite London.",
+          "relevance": 1
+        },
+        {
+          "candidate_id": "q1_c4",
+          "text": "Frontend React developer with JavaScript and CSS. 3 years experience building web interfaces.",
+          "relevance": 0
+        },
+        {
+          "candidate_id": "q1_c5",
+          "text": "DevOps engineer with 6 years experience in AWS, Docker, Kubernetes, Terraform and CI/CD pipelines. Based in Manchester, UK.",
+          "relevance": 2
+        }
+      ]
+    },
+    {
+      "query_id": "job_frontend_react_ts",
+      "job_title": "Frontend Engineer (React + TypeScript)",
+      "job_description": "Hiring a Frontend Engineer with React and TypeScript, 3+ years experience, strong UI implementation and API integration. UK hybrid preferred.",
+      "candidates": [
+        {
+          "candidate_id": "q2_c1",
+          "text": "Frontend engineer with 4 years experience in React, TypeScript, Redux, REST API integration, and responsive UI work. Hybrid in UK.",
+          "relevance": 3
+        },
+        {
+          "candidate_id": "q2_c2",
+          "text": "React developer with 2 years experience, JavaScript and basic TypeScript. Built landing pages and dashboards.",
+          "relevance": 2
+        },
+        {
+          "candidate_id": "q2_c3",
+          "text": "Backend Java developer with Spring Boot, Kafka and PostgreSQL. 5 years experience.",
+          "relevance": 0
+        },
+        {
+          "candidate_id": "q2_c4",
+          "text": "Full-stack engineer with 3 years experience in React, TypeScript, Node.js and API integration. Based in London.",
+          "relevance": 3
+        },
+        {
+          "candidate_id": "q2_c5",
+          "text": "UI/UX designer with Figma and design systems. Limited coding in HTML/CSS.",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "query_id": "job_nlp_engineer",
+      "job_title": "NLP Engineer",
+      "job_description": "Need an NLP Engineer with Python, machine learning, transformers, and 2+ years of NLP experience. Exposure to LLMs and model evaluation is preferred.",
+      "candidates": [
+        {
+          "candidate_id": "q3_c1",
+          "text": "NLP engineer with 3 years experience in Python, transformers, text classification, and model evaluation workflows.",
+          "relevance": 3
+        },
+        {
+          "candidate_id": "q3_c2",
+          "text": "Data scientist with 2 years experience in machine learning using scikit-learn, pandas and SQL. Minimal NLP project work.",
+          "relevance": 2
+        },
+        {
+          "candidate_id": "q3_c3",
+          "text": "DevOps engineer with AWS, Docker, Terraform and CI/CD pipeline expertise.",
+          "relevance": 0
+        },
+        {
+          "candidate_id": "q3_c4",
+          "text": "Applied ML researcher with 5 years in NLP, large language models, transformers and semantic search systems.",
+          "relevance": 3
+        },
+        {
+          "candidate_id": "q3_c5",
+          "text": "Backend Java developer, completed one machine learning certification course.",
+          "relevance": 1
+        }
+      ]
+    }
+  ]
+}

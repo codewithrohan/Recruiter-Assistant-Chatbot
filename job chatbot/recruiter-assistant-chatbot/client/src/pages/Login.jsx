@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  AUTH_USER_KEY,
+  clearStoredToken,
+  setStoredToken,
+} from "../services/api.js";
 import api from "../services/api.js";
 
 function Login() {
@@ -7,17 +12,41 @@ function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    setMessage("");
+    setError("");
+    setIsSubmitting(true);
 
-    // Placeholder login flow; this can be replaced with real auth later.
     try {
-      await api.get("/auth");
-      setMessage("Login successful (placeholder). Redirecting to dashboard...");
+      const response = await api.post("/auth/login", {
+        email,
+        password,
+      });
+
+      const token = response.data?.token;
+      const user = response.data?.user;
+
+      if (!token) {
+        throw new Error("Token not received from server.");
+      }
+
+      setStoredToken(token);
+      if (user) {
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+      }
+
+      setMessage("Login successful. Redirecting to dashboard...");
       navigate("/");
-    } catch (error) {
-      setMessage("Could not reach backend. Make sure server is running.");
+    } catch (requestError) {
+      clearStoredToken();
+      localStorage.removeItem(AUTH_USER_KEY);
+      setError(requestError.response?.data?.message || "Login failed.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -47,9 +76,15 @@ function Login() {
             />
           </label>
 
-          <button type="submit">Log In</button>
+          <button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? "Logging in..." : "Log In"}
+          </button>
         </form>
         {message && <p className="message">{message}</p>}
+        {error && <p className="message">{error}</p>}
+        <p className="muted">
+          New user? <Link to="/register">Create an account</Link>
+        </p>
       </div>
     </div>
   );

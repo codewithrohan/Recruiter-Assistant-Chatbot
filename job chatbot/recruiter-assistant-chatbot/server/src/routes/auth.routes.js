@@ -1,14 +1,12 @@
 import { Router } from "express";
+import { login, me, register } from "../controllers/auth.controller.js";
+import { requireAuth } from "../middleware/auth.middleware.js";
+import { authRateLimiter } from "../middleware/rateLimit.middleware.js";
 
 const router = Router();
 
-// Placeholder auth endpoint.
-router.get("/", (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "Auth route placeholder",
-    route: "/api/auth",
-  });
-});
+router.post("/register", authRateLimiter, register);
+router.post("/login", authRateLimiter, login);
+router.get("/me", requireAuth, me);
 
 export default router;
