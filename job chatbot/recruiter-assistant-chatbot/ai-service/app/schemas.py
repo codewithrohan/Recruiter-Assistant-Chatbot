@@ -5,6 +5,16 @@ class ExtractTextResponse(BaseModel):
     extracted_text: str
 
 
+class ExtractNameEmailRequest(BaseModel):
+    text: str = ""
+    filename: str = ""
+
+
+class ExtractNameEmailResponse(BaseModel):
+    name: str
+    email: str
+
+
 class CandidateTextInput(BaseModel):
     candidate_id: str
     text: str = ""

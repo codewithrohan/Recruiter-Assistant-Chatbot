@@ -117,6 +117,13 @@ function CreateJob() {
   const [savedJob, setSavedJob] = useState(null);
   const [progress, setProgress] = useState(initialProgress);
 
+  const [biasResult, setBiasResult] = useState(null);
+  const [isCheckingBias, setIsCheckingBias] = useState(false);
+  const [biasError, setBiasError] = useState("");
+
+  const [suggestedSkills, setSuggestedSkills] = useState([]);
+  const [isExtractingSkills, setIsExtractingSkills] = useState(false);
+
   const trackedJobId = String(savedJob?._id || editJobId || storedActiveJob?.id || "").trim();
   const isFormDisabled = isLoadingJob || isSaving || isDeleting;
 
@@ -374,6 +381,65 @@ function CreateJob() {
     }
   };
 
+  const handleCheckBias = async () => {
+    const safeDescription = description.trim();
+    if (!safeDescription) {
+      setBiasError("Write a job description first before checking for bias.");
+      return;
+    }
+
+    setBiasError("");
+    setBiasResult(null);
+    setIsCheckingBias(true);
+
+    try {
+      const response = await api.post("/jobs/check-bias", { description: safeDescription });
+      setBiasResult(response.data);
+    } catch (err) {
+      setBiasError(err.response?.data?.message || "Bias check failed. Please try again.");
+    } finally {
+      setIsCheckingBias(false);
+    }
+  };
+
+  const applyRewrittenDescription = () => {
+    if (biasResult?.rewritten) {
+      setDescription(biasResult.rewritten);
+      setBiasResult(null);
+    }
+  };
+
+  const handleExtractSkills = async () => {
+    const safeDescription = description.trim();
+    if (!safeDescription) return;
+
+    setIsExtractingSkills(true);
+    setSuggestedSkills([]);
+
+    try {
+      const response = await api.post("/jobs/extract-skills", { description: safeDescription });
+      setSuggestedSkills(response.data?.skills || []);
+    } catch {
+      // silently fail — skill extraction is non-critical
+    } finally {
+      setIsExtractingSkills(false);
+    }
+  };
+
+  const addSuggestedSkill = (skill) => {
+    const alreadyPresent = requiredSkills.some((s) => s.toLowerCase() === skill.toLowerCase());
+    if (alreadyPresent || requiredSkills.length >= MAX_SKILLS) return;
+    setRequiredSkills((prev) => [...prev, skill]);
+  };
+
+  const addAllSuggestedSkills = () => {
+    const toAdd = suggestedSkills.filter(
+      (s) => !requiredSkills.some((r) => r.toLowerCase() === s.toLowerCase())
+    );
+    const remaining = MAX_SKILLS - requiredSkills.length;
+    setRequiredSkills((prev) => [...prev, ...toAdd.slice(0, remaining)]);
+  };
+
   const progressItems = [
     {
       label: "Dashboard",
@@ -461,8 +527,90 @@ function CreateJob() {
             />
           </label>
 
-          <label>
-            Required skills (shown as tags)
+          <div className="flow-bias-trigger-row">
+            <button
+              type="button"
+              className="button-secondary flow-bias-btn"
+              onClick={handleCheckBias}
+              disabled={isFormDisabled || isCheckingBias}
+            >
+              {isCheckingBias ? "Checking..." : "Check for bias"}
+            </button>
+            {biasResult && !isCheckingBias && (
+              <span className={`flow-bias-score-badge flow-bias-score-${biasResult.score}`}>
+                {biasResult.score === "clean" ? "No bias detected" : `${biasResult.score} bias`}
+              </span>
+            )}
+          </div>
+
+          {biasError && <p className="message message-error">{biasError}</p>}
+
+          {biasResult && (
+            <div className={`flow-bias-panel flow-bias-panel-${biasResult.score}`}>
+              <div className="flow-bias-panel-header">
+                <p className="flow-bias-summary">{biasResult.summary}</p>
+                <button
+                  type="button"
+                  className="flow-bias-dismiss-btn"
+                  onClick={() => setBiasResult(null)}
+                  title="Dismiss"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {biasResult.changes.length === 0 ? (
+                <p className="flow-bias-clean">Your description looks inclusive — no changes needed.</p>
+              ) : (
+                <>
+                  <div className="flow-bias-rewrite-box">
+                    <p className="flow-bias-rewrite-label">Bias-free version:</p>
+                    <div className="flow-bias-preview">{biasResult.rewritten}</div>
+                    <button
+                      type="button"
+                      className="flow-bias-use-btn"
+                      onClick={applyRewrittenDescription}
+                    >
+                      Use this version
+                    </button>
+                  </div>
+
+                  <details className="flow-bias-changes-toggle">
+                    <summary>
+                      {biasResult.changes.length} change{biasResult.changes.length !== 1 ? "s" : ""} made — click to view
+                    </summary>
+                    <div className="flow-bias-changes-list">
+                      {biasResult.changes.map((c, i) => (
+                        <div key={i} className="flow-bias-change-item">
+                          <div className="flow-bias-change-row">
+                            <span className="flow-bias-removed">"{c.original}"</span>
+                            <span className="flow-bias-arrow">→</span>
+                            <span className="flow-bias-added">"{c.replacement}"</span>
+                          </div>
+                          <p className="flow-bias-reason">{c.reason}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="flow-skills-section">
+            <div className="flow-skills-label-row">
+              <span className="flow-skills-label">Required skills (shown as tags)</span>
+              <button
+                type="button"
+                className="button-secondary flow-extract-btn"
+                onClick={handleExtractSkills}
+                disabled={isFormDisabled || isExtractingSkills || !description.trim()}
+                title="Auto-detect skills from the job description"
+              >
+                {isExtractingSkills ? "Extracting..." : "Extract skills from description"}
+              </button>
+            </div>
+
             <div className="flow-skills-wrap">
               {requiredSkills.map((skill) => (
                 <span key={skill} className="flow-skill-chip">
@@ -478,6 +626,41 @@ function CreateJob() {
                 </span>
               ))}
             </div>
+
+            {suggestedSkills.length > 0 && (
+              <div className="flow-suggested-skills">
+                <div className="flow-suggested-label">
+                  <span>Suggested — click to add</span>
+                  <button
+                    type="button"
+                    className="flow-add-all-btn"
+                    onClick={addAllSuggestedSkills}
+                    disabled={requiredSkills.length >= MAX_SKILLS}
+                  >
+                    Add all
+                  </button>
+                </div>
+                <div className="flow-skills-wrap">
+                  {suggestedSkills.map((skill) => {
+                    const alreadyAdded = requiredSkills.some(
+                      (s) => s.toLowerCase() === skill.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={skill}
+                        type="button"
+                        className={`flow-ghost-chip${alreadyAdded ? " is-added" : ""}`}
+                        onClick={() => addSuggestedSkill(skill)}
+                        disabled={alreadyAdded || requiredSkills.length >= MAX_SKILLS}
+                        title={alreadyAdded ? "Already added" : `Add "${skill}"`}
+                      >
+                        {alreadyAdded ? `✓ ${skill}` : `+ ${skill}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="flow-skill-input-row">
               <input
@@ -496,7 +679,7 @@ function CreateJob() {
                 + Add skill
               </button>
             </div>
-          </label>
+          </div>
 
           {error && <p className="message message-error">{error}</p>}
 

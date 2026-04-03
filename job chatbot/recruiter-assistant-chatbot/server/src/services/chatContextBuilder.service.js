@@ -70,7 +70,18 @@ export const buildChatContext = async ({ jobId, recruiterMessage, preferredMetho
       job: null,
       method: preferredMethod || "embedding",
       results: [],
+      mentionedDifferentJob: null,
     };
+  }
+
+  // Detect if the message explicitly names a *different* job than the active one.
+  // resolveJob always picks the active jobId first, so we need a separate check here.
+  let mentionedDifferentJob = null;
+  if (jobId && mongoose.isValidObjectId(jobId) && String(job._id) === String(jobId)) {
+    const mentionedJob = await findJobByMessage(recruiterMessage);
+    if (mentionedJob && String(mentionedJob._id) !== String(jobId)) {
+      mentionedDifferentJob = mentionedJob.title || null;
+    }
   }
 
   const method = await resolveMethodForJob({ jobId: job._id, preferredMethod });
@@ -86,6 +97,7 @@ export const buildChatContext = async ({ jobId, recruiterMessage, preferredMetho
       requiredSkills: job.requiredSkills || [],
     },
     method,
+    mentionedDifferentJob,
     results: results.map((item) => ({
       id: String(item._id),
       candidateId: String(item.candidateId?._id || ""),

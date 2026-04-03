@@ -3,7 +3,10 @@ import fs from "fs/promises";
 import mongoose from "mongoose";
 import Candidate from "../models/Candidate.js";
 import Job from "../models/Job.js";
-import { extractTextWithAiService } from "../services/aiServiceClient.js";
+import {
+  extractNameEmailWithAiService,
+  extractTextWithAiService,
+} from "../services/aiServiceClient.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_NAME_LENGTH = 100;
@@ -129,6 +132,65 @@ export const uploadCandidate = async (req, res) => {
     }
     return res.status(500).json({ success: false, message: error.message });
   }
+};
+
+export const uploadCandidatesBulk = async (req, res) => {
+  const files = req.files || [];
+  const safeJobId = String(req.body?.jobId || "").trim();
+
+  if (!safeJobId || !mongoose.isValidObjectId(safeJobId)) {
+    for (const f of files) await cleanupUploadedFile(f.path);
+    return res.status(400).json({ success: false, message: "Valid jobId is required." });
+  }
+
+  const jobExists = await Job.exists({ _id: safeJobId });
+  if (!jobExists) {
+    for (const f of files) await cleanupUploadedFile(f.path);
+    return res.status(404).json({ success: false, message: "Job not found." });
+  }
+
+  if (!files.length) {
+    return res.status(400).json({ success: false, message: "No files uploaded." });
+  }
+
+  const results = [];
+
+  for (const file of files) {
+    try {
+      await validateUploadedFileSignature(file);
+
+      const extractedTextRaw = await extractTextWithAiService({
+        filePath: file.path,
+        filename: file.originalname,
+        mimetype: file.mimetype,
+      });
+      const extractedText = String(extractedTextRaw || "").slice(0, MAX_EXTRACTED_TEXT_LENGTH);
+
+      const { name, email } = await extractNameEmailWithAiService({
+        text: extractedText,
+        filename: file.originalname,
+      });
+
+      const relativeFilePath = path.relative(process.cwd(), file.path).replace(/\\/g, "/");
+
+      const candidate = await Candidate.create({
+        jobId: safeJobId,
+        name,
+        email: email.toLowerCase(),
+        cvFile: relativeFilePath,
+        extractedText,
+        skills: [],
+      });
+
+      results.push({ filename: file.originalname, name, status: "success", candidateId: candidate._id });
+    } catch (err) {
+      await cleanupUploadedFile(file.path);
+      results.push({ filename: file.originalname, status: "error", message: err.message });
+    }
+  }
+
+  const successCount = results.filter((r) => r.status === "success").length;
+  return res.status(201).json({ success: true, uploaded: successCount, total: files.length, results });
 };
 
 export const getCandidatesByJob = async (req, res) => {

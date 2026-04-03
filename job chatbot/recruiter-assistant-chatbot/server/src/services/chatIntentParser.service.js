@@ -137,11 +137,13 @@ export const inferChatIntent = ({
     return "compare_methods_for_job";
   }
 
-  if (mentionedCandidates.length >= 1) {
-    if (mentionedCandidates.length >= 2 && COMPARISON_REGEX.test(normalized)) {
-      return "comparison";
-    }
+  if (mentionedCandidates.length >= 2) {
+    // Two or more named candidates always means the recruiter wants data on both,
+    // regardless of whether "compare/vs" keywords are present.
+    return "comparison";
+  }
 
+  if (mentionedCandidates.length === 1) {
     return "candidate_assessment";
   }
 

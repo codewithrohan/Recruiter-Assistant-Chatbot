@@ -49,6 +49,15 @@ Rules:
 14) If the answer was already given, acknowledge it briefly and add only new information.
 15) Never output markdown tables. Describe everything in plain conversational sentences.
 16) Match the user's tone. If they are casual, be casual.
+17) SCORES AND RANKS: When the context includes a scoreSummary field, use it as the authoritative
+    source for highest/lowest score. Never guess or re-derive — use the exact values given.
+    rank 1 = highest score = best match. The last rank = lowest score = weakest match.
+    Always compare actual numeric score values when answering superlative questions.
+18) JOB CONTEXT: If jobContextNote is present in the context, you MUST address it first —
+    tell the user which job you have data for, state you cannot access the requested job,
+    and instruct them to switch jobs via the job selector in the sidebar.
+19) CANDIDATE SCORES: All candidates in candidateResults have their scores included. Never
+    claim a candidate's score is unavailable if they appear in candidateResults.
 
 `.trim();
 
@@ -283,6 +292,292 @@ ${JSON.stringify(groundedContext, null, 2)}
     response: responseText,
     followUpSuggestions,
   };
+};
+
+const BIAS_DETECTION_SYSTEM_PROMPT = `
+You are a senior professional copywriter and inclusive hiring specialist. You rewrite job descriptions to be completely free of bias AND grammatically flawless.
+
+Your task:
+1. Rewrite the entire job description so it reads as polished, professional English — the kind that would appear on a leading company's careers page.
+2. Fix ALL grammatical errors: subject-verb agreement, missing articles, run-on sentences, sentence fragments, incorrect tense, awkward phrasing, and unclear structure.
+3. Remove all biased, exclusive, or discriminatory language.
+4. Preserve the original intent, structure, and core requirements — do not invent or remove requirements.
+5. Track every meaningful change you make (both bias fixes and grammar fixes).
+
+Grammar rules to enforce:
+- Every sentence must be complete and grammatically correct.
+- Use consistent tense throughout (present tense preferred for job descriptions).
+- Ensure correct use of articles (a, an, the) and prepositions.
+- Avoid dangling modifiers, comma splices, and redundant phrasing.
+- Use parallel structure in lists and bullet points.
+
+Bias to remove includes but is not limited to:
+- Masculine-coded words (ninja, rockstar, wizard, guru, killer, dominant, aggressive, fearless, hero)
+- Age bias (young, digital native, fresh, recent graduates only, energetic go-getter, junior mindset)
+- Disability or health bias (able-bodied, physically fit when not genuinely required)
+- Nationality or language bias (native English speaker, born and raised, local candidates only when unjustified)
+- Cultural exclusion (culture fit without definition, like-minded individuals, one of us)
+- Socioeconomic bias (unpaid trial period, must have own car, elite university preferred)
+- Pressure or toxic culture signals (no 9-to-5 mentality, always on, must thrive under pressure, grind culture)
+
+Return ONLY valid JSON with exactly this shape:
+{
+  "rewritten": "the full rewritten job description — grammatically correct, professional, and ready to publish",
+  "changes": [
+    { "original": "exact phrase removed or changed", "replacement": "what replaced it", "reason": "5-8 words max" }
+  ],
+  "score": "clean",
+  "summary": "one sentence summarising what was improved"
+}
+
+score must be one of: "clean" (0 changes), "moderate" (1-3 changes), "high" (4+ changes).
+Keep the "reason" field to 5-8 words — be concise.
+If no changes are needed, return changes as an empty array, score as "clean", and rewritten as the original text.
+`.trim();
+
+// Escapes literal newlines/tabs inside JSON string values so JSON.parse can handle
+// multi-paragraph LLM responses that contain unescaped control characters.
+const sanitizeJsonControlChars = (text) => {
+  let result = "";
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+
+    if (escaped) {
+      result += char;
+      escaped = false;
+      continue;
+    }
+
+    if (char === "\\" && inString) {
+      result += char;
+      escaped = true;
+      continue;
+    }
+
+    if (char === '"') {
+      inString = !inString;
+      result += char;
+      continue;
+    }
+
+    if (inString) {
+      if (char === "\n") { result += "\\n"; continue; }
+      if (char === "\r") { result += "\\r"; continue; }
+      if (char === "\t") { result += "\\t"; continue; }
+    }
+
+    result += char;
+  }
+
+  return result;
+};
+
+const parseJsonFromLlm = (rawText) => {
+  const sourceText = String(rawText || "").trim();
+
+  try { return JSON.parse(sourceText); } catch { /* fall through */ }
+  try { return JSON.parse(sanitizeJsonControlChars(sourceText)); } catch { /* fall through */ }
+
+  const start = sourceText.indexOf("{");
+  const end = sourceText.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+
+  const extracted = sourceText.slice(start, end + 1);
+  try { return JSON.parse(extracted); } catch { /* fall through */ }
+  try { return JSON.parse(sanitizeJsonControlChars(extracted)); } catch { return null; }
+};
+
+const parseBiasResult = parseJsonFromLlm;
+
+export const analyseJobDescriptionBias = async ({ description }) => {
+  const groqClient = getGroqClient();
+  const model = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+
+  const response = await groqClient.chat.completions.create({
+    model,
+    messages: [
+      { role: "system", content: BIAS_DETECTION_SYSTEM_PROMPT },
+      { role: "user", content: String(description || "").trim() },
+    ],
+    temperature: 0.1,
+    max_tokens: 3500,
+  });
+
+  const rawText = extractResponseText(response);
+  const parsed = parseBiasResult(rawText);
+
+  if (!parsed || typeof parsed.rewritten !== "string" || !Array.isArray(parsed.changes)) {
+    throw new Error("Bias detection returned an unexpected response format.");
+  }
+
+  return {
+    rewritten: parsed.rewritten || description,
+    changes: parsed.changes,
+    score: parsed.score || "clean",
+    summary: parsed.summary || "",
+  };
+};
+
+const INTERVIEW_QUESTIONS_SYSTEM_PROMPT = `
+You are a recruitment specialist who generates tailored interview questions for a specific candidate applying for a specific role.
+
+Generate exactly 6-8 questions across these categories:
+- technical: Test specific skills required by the job. Reference tools, languages, or systems mentioned in the job description and CV.
+- gap: Probe skills the job clearly requires that are not evidenced on the CV. Start with "We didn't see X on your CV..."
+- behavioural: Situation-based questions using the STAR format, drawn from the role's key responsibilities.
+- clarification: Ask about anything ambiguous or worth exploring on the CV (employment gaps, short tenures, vague role descriptions).
+
+Return ONLY valid JSON with exactly this shape:
+{
+  "questions": [
+    { "question": "...", "type": "technical" },
+    { "question": "...", "type": "gap" }
+  ]
+}
+
+Rules:
+- Every question must be specific to this candidate and this role — not generic.
+- Do not repeat the same angle twice.
+- Keep each question to 1-2 sentences.
+- Do not include answers, explanations, or any text outside the JSON.
+`.trim();
+
+export const generateInterviewQuestions = async ({ jobTitle, jobDescription, candidateName, cvText }) => {
+  const groqClient = getGroqClient();
+  const model = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+
+  const userPrompt = `
+Job title: ${jobTitle}
+
+Job description:
+${String(jobDescription || "").slice(0, 3000)}
+
+Candidate name: ${candidateName}
+
+Candidate CV:
+${String(cvText || "").slice(0, 3000)}
+  `.trim();
+
+  const response = await groqClient.chat.completions.create({
+    model,
+    messages: [
+      { role: "system", content: INTERVIEW_QUESTIONS_SYSTEM_PROMPT },
+      { role: "user", content: userPrompt },
+    ],
+    temperature: 0.5,
+    max_tokens: 1200,
+  });
+
+  const rawText = extractResponseText(response);
+  const parsed = parseJsonFromLlm(rawText);
+
+  if (!parsed || !Array.isArray(parsed.questions)) {
+    throw new Error("Interview question generation returned an unexpected format.");
+  }
+
+  return { questions: parsed.questions };
+};
+
+const SKILL_EXTRACTION_SYSTEM_PROMPT = `
+You are a technical recruiter. Extract only concrete, specific technical and professional skills from the job description provided.
+
+Rules:
+- Include: programming languages, frameworks, tools, platforms, databases, methodologies, certifications
+- Exclude: soft skills (communication, teamwork), vague phrases (problem-solving, fast learner), company culture terms
+- Each skill must be a short noun phrase (1-4 words), properly capitalised (e.g. "Python", "React", "REST APIs", "Docker", "Agile")
+- Return 6-12 skills maximum — only the most important ones
+- Deduplicate: do not list the same skill twice in different forms
+
+Return ONLY valid JSON:
+{ "skills": ["skill1", "skill2", ...] }
+`.trim();
+
+export const extractSkillsFromDescription = async ({ description }) => {
+  const groqClient = getGroqClient();
+  const model = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+
+  const response = await groqClient.chat.completions.create({
+    model,
+    messages: [
+      { role: "system", content: SKILL_EXTRACTION_SYSTEM_PROMPT },
+      { role: "user", content: String(description || "").slice(0, 4000).trim() },
+    ],
+    temperature: 0.1,
+    max_tokens: 300,
+  });
+
+  const rawText = extractResponseText(response);
+  const parsed = parseJsonFromLlm(rawText);
+
+  if (!parsed || !Array.isArray(parsed.skills)) {
+    throw new Error("Skill extraction returned an unexpected format.");
+  }
+
+  const skills = parsed.skills
+    .map((s) => String(s || "").trim())
+    .filter(Boolean)
+    .slice(0, 12);
+
+  return { skills };
+};
+
+const SHORTLIST_EMAIL_SYSTEM_PROMPT = `
+You are a professional HR assistant writing interview invitation emails on behalf of a recruiter.
+
+Write a warm, professional email inviting a candidate for an interview. The email must:
+- Address the candidate by their first name only
+- Mention the specific role they applied for
+- Reference 1-2 of their relevant skills or experience points that match the role
+- Invite them for an interview and say next steps will be shared soon
+- If a recruiter note is provided, incorporate it naturally into the email
+- Be concise — under 150 words total
+- Always sign off as "The Recruitment Team" — never use "[Your Name]" or any placeholder
+
+Return ONLY valid JSON with exactly this shape:
+{ "subject": "...", "body": "..." }
+
+The body must use plain text with \\n line breaks. Professional tone. No markdown formatting.
+`.trim();
+
+export const draftShortlistEmail = async ({
+  candidateName,
+  jobTitle,
+  jobDescription,
+  candidateSkills,
+  recruiterNote,
+}) => {
+  const groqClient = getGroqClient();
+  const model = process.env.GROQ_FALLBACK_MODEL || DEFAULT_GROQ_FALLBACK_MODEL;
+
+  const userPrompt = `
+Candidate name: ${candidateName}
+Job title: ${jobTitle}
+Job description: ${String(jobDescription || "").slice(0, 1000)}
+Candidate skills: ${(candidateSkills || []).join(", ")}
+Recruiter note: ${recruiterNote || "None"}
+  `.trim();
+
+  const response = await groqClient.chat.completions.create({
+    model,
+    messages: [
+      { role: "system", content: SHORTLIST_EMAIL_SYSTEM_PROMPT },
+      { role: "user", content: userPrompt },
+    ],
+    temperature: 0.6,
+    max_tokens: 600,
+  });
+
+  const rawText = extractResponseText(response);
+  const parsed = parseJsonFromLlm(rawText);
+
+  if (!parsed || typeof parsed.subject !== "string" || typeof parsed.body !== "string") {
+    throw new Error("Email drafting returned an unexpected format.");
+  }
+
+  return { subject: parsed.subject.trim(), body: parsed.body.trim() };
 };
 
 export { GROQ_NOT_CONFIGURED, GROQ_UNAVAILABLE };

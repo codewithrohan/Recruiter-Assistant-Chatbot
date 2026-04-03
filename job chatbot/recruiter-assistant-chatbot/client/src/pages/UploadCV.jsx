@@ -59,6 +59,13 @@ function UploadCV() {
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
   const [candidates, setCandidates] = useState([]);
 
+  const [uploadTab, setUploadTab] = useState("single");
+
+  const [bulkFiles, setBulkFiles] = useState([]);
+  const [isBulkUploading, setIsBulkUploading] = useState(false);
+  const [bulkResults, setBulkResults] = useState([]);
+  const [bulkDragOver, setBulkDragOver] = useState(false);
+
   const activeJob = useMemo(
     () => jobs.find((item) => String(item._id) === String(jobId)) || null,
     [jobs, jobId]
@@ -206,6 +213,53 @@ function UploadCV() {
     }
   };
 
+  const handleBulkFilesChange = (event) => {
+    const selected = Array.from(event.target.files || []);
+    setBulkFiles(selected);
+    setBulkResults([]);
+  };
+
+  const handleBulkDrop = (event) => {
+    event.preventDefault();
+    setBulkDragOver(false);
+    const dropped = Array.from(event.dataTransfer.files || []).filter((f) =>
+      f.name.match(/\.(pdf|txt)$/i)
+    );
+    setBulkFiles(dropped);
+    setBulkResults([]);
+  };
+
+  const handleBulkUpload = async () => {
+    if (!jobId) { setError("Please select a job first."); return; }
+    if (!bulkFiles.length) return;
+
+    setIsBulkUploading(true);
+    setError("");
+    setMessage("");
+    setBulkResults(bulkFiles.map((f) => ({ filename: f.name, status: "pending" })));
+
+    try {
+      const formData = new FormData();
+      formData.append("jobId", jobId);
+      bulkFiles.forEach((f) => formData.append("cvs", f));
+
+      const response = await api.post("/candidates/upload-bulk", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      setBulkResults(response.data.results || []);
+      setMessage(`Bulk upload complete: ${response.data.uploaded} of ${response.data.total} uploaded.`);
+
+      const refreshed = await api.get(`/candidates/job/${jobId}`);
+      setCandidates(refreshed.data?.candidates || []);
+      setBulkFiles([]);
+    } catch (err) {
+      setError(err.response?.data?.message || "Bulk upload failed.");
+    } finally {
+      setIsBulkUploading(false);
+    }
+  };
+
   return (
     <section className="page flow-page">
       <h1>Upload candidate CVs</h1>
@@ -218,8 +272,14 @@ function UploadCV() {
         </section>
       )}
 
+      {message && <p className="message message-success">{message}</p>}
+      {error && <p className="message message-error">{error}</p>}
+
       <div className="flow-grid flow-grid-upload">
-        <form onSubmit={handleUpload} className="card flow-card flow-form-card">
+
+        {/* ── Left panel: shared job selector + tabs ── */}
+        <div className="card flow-card flow-form-card">
+
           <section className="flow-active-job-panel">
             <strong>
               Active job: {activeJob?.title || (isLoadingJobs ? "Loading jobs..." : "No active job selected")}
@@ -233,53 +293,134 @@ function UploadCV() {
               value={jobId}
               onChange={(event) => handleJobChange(event.target.value)}
               disabled={isLoadingJobs || !jobs.length}
-              required
             >
               {!jobs.length && <option value="">No jobs available</option>}
               {jobs.map((job) => (
-                <option key={job._id} value={job._id}>
-                  {job.title}
-                </option>
+                <option key={job._id} value={job._id}>{job.title}</option>
               ))}
             </select>
           </label>
 
-          <label>
-            Candidate name
-            <input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="e.g. Rohan Mehta"
-              required
-            />
-          </label>
+          {/* Tab switcher */}
+          <div className="flow-upload-tabs">
+            <button
+              type="button"
+              className={`flow-upload-tab${uploadTab === "single" ? " is-active" : ""}`}
+              onClick={() => { setUploadTab("single"); setMessage(""); setError(""); }}
+            >
+              Single CV
+            </button>
+            <button
+              type="button"
+              className={`flow-upload-tab${uploadTab === "bulk" ? " is-active" : ""}`}
+              onClick={() => { setUploadTab("bulk"); setMessage(""); setError(""); }}
+            >
+              Bulk Upload
+            </button>
+          </div>
 
-          <label>
-            Candidate email (optional)
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="candidate@example.com"
-            />
-          </label>
+          {/* ── Single upload tab ── */}
+          {uploadTab === "single" && (
+            <form onSubmit={handleUpload} className="flow-tab-content">
+              <label>
+                Candidate name
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="e.g. Rohan Mehta"
+                  required
+                />
+              </label>
 
-          <label className="flow-dropzone">
-            <span>Drag and drop CV here</span>
-            <small>PDF or TXT - max 5MB</small>
-            <input
-              type="file"
-              accept=".pdf,.txt,application/pdf,text/plain"
-              onChange={handleFileChange}
-            />
-            <strong>{fileName}</strong>
-          </label>
+              <label>
+                Candidate email (optional)
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="candidate@example.com"
+                />
+              </label>
 
-          <button type="submit" disabled={isLoadingJobs || isUploading || !jobs.length}>
-            {isUploading ? "Uploading..." : "Upload CV"}
-          </button>
-        </form>
+              <label className="flow-dropzone">
+                <span>Drag and drop CV here</span>
+                <small>PDF or TXT — max 5MB</small>
+                <input
+                  type="file"
+                  accept=".pdf,.txt,application/pdf,text/plain"
+                  onChange={handleFileChange}
+                />
+                <strong>{fileName}</strong>
+              </label>
 
+              <button type="submit" disabled={isLoadingJobs || isUploading || !jobs.length}>
+                {isUploading ? "Uploading..." : "Upload CV"}
+              </button>
+            </form>
+          )}
+
+          {/* ── Bulk upload tab ── */}
+          {uploadTab === "bulk" && (
+            <div className="flow-tab-content">
+              <p className="muted" style={{ marginTop: 0 }}>
+                Drop multiple CVs at once — names and emails are extracted automatically.
+              </p>
+
+              <div
+                className={`flow-bulk-dropzone${bulkDragOver ? " is-dragover" : ""}`}
+                onDragOver={(e) => { e.preventDefault(); setBulkDragOver(true); }}
+                onDragLeave={() => setBulkDragOver(false)}
+                onDrop={handleBulkDrop}
+              >
+                <span>Drag and drop multiple CVs here</span>
+                <small>PDF or TXT only — up to 100 files</small>
+                <label className="flow-bulk-browse">
+                  Browse files
+                  <input
+                    type="file"
+                    accept=".pdf,.txt,application/pdf,text/plain"
+                    multiple
+                    onChange={handleBulkFilesChange}
+                  />
+                </label>
+                {bulkFiles.length > 0 && (
+                  <strong>{bulkFiles.length} file{bulkFiles.length === 1 ? "" : "s"} selected</strong>
+                )}
+              </div>
+
+              {bulkFiles.length > 0 && !isBulkUploading && !bulkResults.length && (
+                <button type="button" onClick={handleBulkUpload} disabled={!jobId}>
+                  Upload {bulkFiles.length} CV{bulkFiles.length === 1 ? "" : "s"}
+                </button>
+              )}
+
+              {isBulkUploading && (
+                <p className="muted">Processing {bulkFiles.length} CVs, please wait...</p>
+              )}
+
+              {bulkResults.length > 0 && (
+                <div className="flow-bulk-results">
+                  {bulkResults.map((r, i) => (
+                    <div key={i} className={`flow-bulk-result-row${r.status === "error" ? " is-error" : ""}`}>
+                      <span className="flow-bulk-filename">{r.filename}</span>
+                      {r.status === "success" && (
+                        <span className="flow-bulk-extracted">{r.name}{r.email ? ` · ${r.email}` : ""}</span>
+                      )}
+                      {r.status === "pending" && <span className="muted">Waiting...</span>}
+                      {r.status === "error" && <span className="flow-bulk-error">{r.message}</span>}
+                      <span className={`flow-ready-badge${r.status === "success" ? " is-ready" : ""}`}>
+                        {r.status === "success" ? "Done" : r.status === "error" ? "Failed" : "..."}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+        </div>
+
+        {/* ── Right panel: uploaded candidates ── */}
         <aside className="card flow-card flow-upload-side-panel">
           <h2>Uploaded candidates ({candidates.length})</h2>
 
@@ -309,22 +450,16 @@ function UploadCV() {
 
           {readyCandidatesCount > 0 && (
             <div className="flow-forward-panel">
-              <p>
-                {readyCandidatesCount} candidate{readyCandidatesCount === 1 ? "" : "s"} ready to rank
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate("/rankings", { state: { jobId } })}
-              >
+              <p>{readyCandidatesCount} candidate{readyCandidatesCount === 1 ? "" : "s"} ready to rank</p>
+              <button type="button" onClick={() => navigate("/rankings", { state: { jobId } })}>
                 Go to Rankings &rarr;
               </button>
             </div>
           )}
         </aside>
+
       </div>
 
-      {message && <p className="message message-success">{message}</p>}
-      {error && <p className="message message-error">{error}</p>}
       {isLoadingJobs && <p className="muted">Loading jobs...</p>}
     </section>
   );

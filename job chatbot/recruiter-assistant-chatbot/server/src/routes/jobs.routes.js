@@ -7,6 +7,7 @@ import Candidate from "../models/Candidate.js";
 import MatchResult from "../models/MatchResult.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { rankingRateLimiter } from "../middleware/rateLimit.middleware.js";
+import { analyseJobDescriptionBias, extractSkillsFromDescription, GROQ_NOT_CONFIGURED } from "../services/groq.service.js";
 
 const router = Router();
 const MAX_TITLE_LENGTH = 120;
@@ -45,6 +46,58 @@ const normalizeRequiredSkills = (requiredSkills) => {
 
   return { value: normalizedSkills };
 };
+
+// Analyses a job description for biased language using Groq LLM.
+router.post("/check-bias", requireAuth, rankingRateLimiter, async (req, res) => {
+  try {
+    const description = String(req.body?.description || "").trim();
+
+    if (!description) {
+      return res.status(400).json({ success: false, message: "Description is required." });
+    }
+
+    if (description.length > MAX_DESCRIPTION_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`,
+      });
+    }
+
+    const result = await analyseJobDescriptionBias({ description });
+    return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    if (error?.code === GROQ_NOT_CONFIGURED) {
+      return res.status(503).json({ success: false, message: "Bias detection is not configured." });
+    }
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Extracts suggested skills from a job description using Groq LLM.
+router.post("/extract-skills", requireAuth, rankingRateLimiter, async (req, res) => {
+  try {
+    const description = String(req.body?.description || "").trim();
+
+    if (!description) {
+      return res.status(400).json({ success: false, message: "Description is required." });
+    }
+
+    if (description.length > MAX_DESCRIPTION_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`,
+      });
+    }
+
+    const result = await extractSkillsFromDescription({ description });
+    return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    if (error?.code === GROQ_NOT_CONFIGURED) {
+      return res.status(503).json({ success: false, message: "Skill extraction is not configured." });
+    }
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
 
 // Returns all jobs (latest first).
 router.get("/", (req, res) => {

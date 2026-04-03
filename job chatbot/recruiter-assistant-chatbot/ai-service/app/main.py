@@ -1,8 +1,12 @@
+import re
+
 from fastapi import FastAPI, File, HTTPException, UploadFile
 
 from app.schemas import (
     EvaluationRequest,
     EvaluationResponse,
+    ExtractNameEmailRequest,
+    ExtractNameEmailResponse,
     ExtractTextResponse,
     RankEmbeddingRequest,
     RankEmbeddingResponse,
@@ -40,6 +44,39 @@ async def extract_text(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=f"Text extraction failed: {error}") from error
 
     return ExtractTextResponse(extracted_text=extracted_text)
+
+
+@app.post("/extract-name-email", response_model=ExtractNameEmailResponse)
+def extract_name_email(payload: ExtractNameEmailRequest):
+    text = payload.text or ""
+    filename = payload.filename or ""
+
+    # Extract email with regex — reliable
+    email_match = re.search(r"[\w.+\-]+@[\w\-]+\.[a-z]{2,}", text, re.IGNORECASE)
+    email = email_match.group(0).lower() if email_match else ""
+
+    # Extract name — scan first 20 lines for a 2-4 word title-case line
+    name = ""
+    for line in text.splitlines()[:20]:
+        line = line.strip()
+        words = line.split()
+        if 2 <= len(words) <= 4 and all(w[0].isupper() for w in words if w.isalpha()):
+            name = line
+            break
+
+    # Fallback: derive name from filename (e.g. "john_smith_cv.pdf" -> "John Smith")
+    if not name and filename:
+        stem = re.sub(r"\.[^.]+$", "", filename)          # remove extension
+        stem = re.sub(r"[_\-]+", " ", stem)               # underscores/dashes to spaces
+        stem = re.sub(r"(?i)(cv|resume|application)", "", stem).strip()
+        words = [w.capitalize() for w in stem.split() if w]
+        if words:
+            name = " ".join(words)
+
+    if not name:
+        name = "Unknown"
+
+    return ExtractNameEmailResponse(name=name, email=email)
 
 
 @app.post("/rank/tfidf", response_model=RankTfidfResponse)

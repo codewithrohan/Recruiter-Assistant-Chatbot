@@ -304,6 +304,26 @@ const buildGroundedPromptContext = ({
   intent,
   candidateFocus,
 }) => {
+  // Precompute score extremes from ALL context results so the LLM never has to derive them.
+  const allResults = context.results || [];
+  const scoreSummary =
+    allResults.length > 0
+      ? {
+          highestScore: {
+            candidateName: allResults[0].candidateName,
+            rank: allResults[0].rankingPosition,
+            score: allResults[0].similarityScore,
+          },
+          lowestScore: {
+            candidateName: allResults[allResults.length - 1].candidateName,
+            rank: allResults[allResults.length - 1].rankingPosition,
+            score: allResults[allResults.length - 1].similarityScore,
+          },
+          totalCandidates: allResults.length,
+          note: "candidateResults are sorted rank ascending — rank 1 has the highest score.",
+        }
+      : null;
+
   return {
     recruiterQuery: recruiterMessage,
     queryIntent: {
@@ -315,6 +335,13 @@ const buildGroundedPromptContext = ({
     },
     job: context.job,
     rankingMethodUsed: context.method,
+    // Bug 2: tell the LLM when the user asked about a different job
+    jobContextNote:
+      context.mentionedDifferentJob
+        ? `The recruiter asked about "${context.mentionedDifferentJob}" but I only have access to the currently active job "${context.job?.title}". Inform the user clearly and ask them to switch jobs via the sidebar.`
+        : null,
+    // Bug 1: explicit score summary so the LLM never has to derive highest/lowest itself
+    scoreSummary,
     candidateFocus: candidateFocus
       ? {
           candidateName: candidateFocus.candidateName,

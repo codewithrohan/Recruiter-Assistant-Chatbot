@@ -98,6 +98,14 @@ export const extractTextWithAiService = async ({ filePath, filename, mimetype })
   return data.extracted_text || "";
 };
 
+export const extractNameEmailWithAiService = async ({ text, filename }) => {
+  const data = await postJson("/extract-name-email", {
+    text: text || "",
+    filename: filename || "",
+  });
+  return { name: data.name || "Unknown", email: data.email || "" };
+};
+
 export const rankTfidfWithAiService = async ({ jobDescription, candidates }) => {
   const data = await postJson("/rank/tfidf", {
     job_description: jobDescription || "",
